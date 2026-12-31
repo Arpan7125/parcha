@@ -10,6 +10,10 @@ Timed online exams for a class. A teacher sets a paper and shares a code. Studen
 
 ## Try it
 
+**Live demo: https://parcha-demo.onrender.com** (free hosting, so the first visit can take about a minute to wake up)
+
+Or on your own computer:
+
 ```
 npm install
 npm run build
