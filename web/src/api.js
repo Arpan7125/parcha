@@ -20,6 +20,7 @@ export async function call(path, { token, body, method = body ? 'POST' : 'GET', 
   try {
     response = await fetch(`/api${path}`, {
       method, keepalive,
+      signal: AbortSignal.timeout(10_000), // a stalled request must not hold up the ones behind it
       body: body && JSON.stringify(body),
       headers: { ...(body && { 'content-type': 'application/json' }), ...(token && { authorization: `Bearer ${token}` }) },
     });

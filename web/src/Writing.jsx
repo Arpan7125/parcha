@@ -1,80 +1,103 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from './api.js';
 import { clock, count, marks } from './format.js';
-import { Ask, usePageFocus } from './ui.jsx';
+import { Ask, usePageFocus, useGuard } from './ui.jsx';
 
 const letter = (i) => String.fromCharCode(65 + i);
 const isEmpty = (response) => response === null || (typeof response === 'string' && !response.trim());
 const RETRY_MS = 3000;
+const MAX_WAIT_MS = 4000;
 
-/** Sends answers one after the other, newest version of each, and keeps trying while the connection is down. */
-function useSaver({ send, onSaved, onOver }) {
-  const waiting = useRef(new Map());
-  const running = useRef(null);
-  const timer = useRef(null);
-  const [status, setStatus] = useState('saved');
+/**
+ * Sends answers one after the other, newest version of each, and keeps trying while the connection is down.
+ * There is one per paper for as long as this tab lives, so answers still on their way survive a visit to another page.
+ */
+class Saver {
+  waiting = new Map();
+  status = 'saved';
+  #running = null;
+  #timer = null;
+  #since = 0;
+  listeners = {};
 
-  const flush = useCallback(() => {
-    clearTimeout(timer.current);
-    running.current ??= (async () => {
-      while (waiting.current.size) {
-        const [[id, response]] = waiting.current;
-        setStatus((old) => (old === 'offline' ? old : 'saving'));
-        try {
-          const reply = await send(id, response);
-          // A newer answer may have been given meanwhile. Then this one stays in the list.
-          if (waiting.current.get(id) === response) waiting.current.delete(id);
-          setStatus('saving');
-          onSaved(reply);
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 409) {
-            waiting.current.clear();
-            onOver();
-          } else if (error instanceof ApiError && error.status === 400) {
-            waiting.current.delete(id);
-          } else {
-            setStatus('offline');
-            timer.current = setTimeout(() => flush(), RETRY_MS);
-            return false;
-          }
+  add(id, response, delay = 0) {
+    if (!this.waiting.size) this.#since = Date.now();
+    this.waiting.set(id, response);
+    if (this.status !== 'offline') this.#show('saving');
+    clearTimeout(this.#timer);
+    // Someone who types without a pause still gets saved every few seconds.
+    this.#timer = setTimeout(() => this.flush(), Math.max(0, Math.min(delay, this.#since + MAX_WAIT_MS - Date.now())));
+  }
+
+  /** True when everything is saved, false when some of it could not be sent. */
+  flush() {
+    clearTimeout(this.#timer);
+    this.#running ??= this.#run().finally(() => { this.#running = null; });
+    return this.#running;
+  }
+
+  async #run() {
+    while (this.waiting.size) {
+      const [[id, response]] = this.waiting;
+      try {
+        const reply = await this.listeners.send(id, response);
+        // A newer answer may have been given meanwhile. Then this one stays in the list.
+        if (this.waiting.get(id) === response) this.waiting.delete(id);
+        this.#since = Date.now();
+        this.#show('saving');
+        this.listeners.onSaved(reply);
+      } catch (error) {
+        if (error.status === 409) {
+          const lost = [...this.waiting.keys()];
+          this.waiting.clear();
+          this.listeners.onOver(lost);
+          return false;
+        }
+        if (error.status === 400 || error.status === 401) {
+          this.waiting.delete(id);
+        } else {
+          this.#show('offline');
+          this.#timer = setTimeout(() => this.flush(), RETRY_MS);
+          return false;
         }
       }
-      setStatus('saved');
-      return true;
-    })().finally(() => { running.current = null; });
-    return running.current;
-  }, [send, onSaved, onOver]);
+    }
+    this.#show('saved');
+    return true;
+  }
 
-  const add = useCallback((id, response, delay = 0) => {
-    waiting.current.set(id, response);
-    setStatus((old) => (old === 'offline' ? old : 'saving'));
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, delay);
-  }, [flush]);
-
-  useEffect(() => {
-    const warn = (event) => { if (waiting.current.size) event.preventDefault(); };
-    window.addEventListener('beforeunload', warn);
-    window.addEventListener('online', flush);
-    return () => {
-      window.removeEventListener('beforeunload', warn);
-      window.removeEventListener('online', flush);
-      flush();
-    };
-  }, [flush]);
-  return { add, flush, status };
+  #show(status) {
+    this.status = status;
+    this.listeners.onStatus(status);
+  }
+}
+const savers = new Map();
+function saverFor(paper) {
+  if (!savers.has(paper)) savers.set(paper, new Saver());
+  return savers.get(paper);
 }
 
-/** Tells the server when the student leaves this page and comes back. */
+/** Tells the server when the student leaves this page and comes back, and does not give up until it knows. */
 function useAbsence(report) {
   useEffect(() => {
     let away = false;
-    let line = Promise.resolve();
-    const change = (next) => {
-      if (next === away) return;
-      away = next;
-      line = line.then(() => report(next));
+    let told = false;
+    let telling = false;
+    let gone = false;
+    const tell = async () => {
+      if (telling) return;
+      telling = true;
+      while (away !== told && !gone) {
+        const next = away;
+        try {
+          await report(next);
+          told = next;
+        } catch {
+          await new Promise((resolve) => { setTimeout(resolve, RETRY_MS); });
+        }
+      }
+      telling = false;
     };
+    const change = (next) => { away = next; tell(); };
     const leave = () => change(true);
     const back = () => { if (!document.hidden) change(false); };
     const visibility = () => (document.hidden ? leave() : back());
@@ -82,10 +105,11 @@ function useAbsence(report) {
     window.addEventListener('blur', leave);
     window.addEventListener('focus', back);
     return () => {
+      gone = true;
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('blur', leave);
       window.removeEventListener('focus', back);
-      change(true); // moving to another page of this app is leaving the exam as well
+      report(true).catch(() => {}); // moving to another page of this app is leaving the exam as well
     };
   }, [report]);
 }
@@ -127,12 +151,15 @@ function Answer({ question, response, onChange }) {
 
 export default function Writing({ paper, ask, onDone }) {
   const { id, questions } = paper;
-  const [responses, setResponses] = useState(() => Object.fromEntries(questions.map((q) => [q.id, q.response])));
-  const [flags, setFlags] = useState([]);
+  const [saver] = useState(() => saverFor(id));
+  const [responses, setResponses] = useState(() => Object.fromEntries(questions.map((q) => [q.id, saver.waiting.has(q.id) ? saver.waiting.get(q.id) : q.response])));
+  const [flags, setFlags] = useState(() => JSON.parse(sessionStorage.getItem(`later-${id}`)) ?? []);
   const [at, setAt] = useState(0);
   const [timesAway, setTimesAway] = useState(paper.timesAway);
+  const [status, setStatus] = useState(saver.status);
   const [asking, setAsking] = useState(false);
-  const [ending, setEnding] = useState(false);
+  const [ending, setEnding] = useState(false); // the student pressed Hand in, or the time is up
+  const [stuck, setStuck] = useState(false); // handing in did not work yet
   const [left, setLeft] = useState(paper.msLeft);
   const [spoken, setSpoken] = useState('');
   const end = useRef(null);
@@ -140,57 +167,92 @@ export default function Writing({ paper, ask, onDone }) {
 
   // performance.now() ignores changes to this device's clock. The server's time left wins on every reply.
   const sync = useCallback(({ msLeft }) => { end.current = performance.now() + msLeft; }, []);
-  const send = useCallback((question, response) => ask(`/student/papers/${id}/answers/${question}`, { method: 'PUT', body: { response } }), [ask, id]);
-  const { add, flush, status } = useSaver({ send, onSaved: sync, onOver: onDone });
+
+  useEffect(() => {
+    saver.listeners = {
+      send: (question, response) => ask(`/student/papers/${id}/answers/${question}`, { method: 'PUT', body: { response } }),
+      onSaved: sync,
+      onStatus: setStatus,
+      onOver: (lost) => onDone(questions.flatMap((q, i) => (lost.includes(q.id) ? [i + 1] : []))),
+    };
+    const flush = () => saver.flush();
+    const hidden = () => { if (document.hidden) flush(); };
+    const warn = (event) => { if (saver.waiting.size) event.preventDefault(); };
+    flush();
+    window.addEventListener('beforeunload', warn);
+    window.addEventListener('online', flush);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener('online', flush);
+      document.removeEventListener('visibilitychange', hidden);
+      flush();
+    };
+  }, [saver, ask, id, sync, onDone, questions]);
+  useGuard('Your exam is still running, and the clock does not stop. Sign out anyway?', { beforeSignOut: useCallback(() => saver.flush(), [saver]) });
 
   const report = useCallback(async (away) => {
-    try {
+    if (away) {
       const reply = await ask(`/student/papers/${id}/away`, { body: { away }, keepalive: true });
       sync(reply);
-      setTimesAway(reply.timesAway);
-      if (reply.handedIn) onDone();
-    } catch { /* The connection is down. The paper itself matters more than this note. */ }
-  }, [ask, id, sync, onDone]);
+      return;
+    }
+    // Reading the paper again ends the absence, and shows answers given in another tab meanwhile.
+    const now = await ask(`/student/papers/${id}`);
+    if (now.handedIn) { onDone([]); return; }
+    sync(now);
+    setTimesAway(now.timesAway);
+    setResponses((old) => Object.fromEntries(now.questions.map((q) => [q.id, saver.waiting.has(q.id) ? old[q.id] : q.response])));
+  }, [ask, id, sync, onDone, saver]);
   useAbsence(report);
 
-  const handIn = useCallback(async () => {
-    setAsking(false);
-    setEnding(true);
-    try {
-      if (await flush() === false && end.current > performance.now()) throw new Error('offline');
-      await ask(`/student/papers/${id}/hand-in`, { method: 'POST' });
-      onDone();
-    } catch {
-      setEnding(false);
-    }
-  }, [ask, flush, id, onDone]);
+  // Hand in, and keep trying until the server has the paper.
+  useEffect(() => {
+    if (!ending) return undefined;
+    let stopped = false;
+    let timer;
+    const attempt = async () => {
+      try {
+        if (!await saver.flush()) throw new Error('Not everything is saved');
+        if (stopped) return;
+        await ask(`/student/papers/${id}/hand-in`, { method: 'POST' });
+        onDone([]);
+      } catch {
+        if (stopped) return;
+        setStuck(true);
+        timer = setTimeout(attempt, RETRY_MS);
+      }
+    };
+    attempt();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [ending, saver, ask, id, onDone]);
 
-  const nextTry = useRef(0);
   useEffect(() => {
     end.current ??= performance.now() + paper.msLeft;
     const timer = setInterval(() => {
-      const now = performance.now();
-      const ms = end.current - now;
+      const ms = end.current - performance.now();
       setLeft(ms);
       const minutes = Math.ceil(ms / 60_000);
       if ([10, 5, 1].includes(minutes) && ms > minutes * 60_000 - 1500) setSpoken(`${count(minutes, 'minute')} left`);
-      if (ms <= 0 && now > nextTry.current) {
-        nextTry.current = now + RETRY_MS;
-        handIn();
-      }
+      if (ms <= 0) { setAsking(false); setEnding(true); }
     }, 500);
     return () => clearInterval(timer);
-  }, [handIn, paper.msLeft]);
+  }, [paper.msLeft]);
 
   const change = (question, response, delay) => {
     setResponses((old) => ({ ...old, [question]: response }));
-    add(question, response, delay);
+    saver.add(question, response, delay);
   };
   const show = (index) => {
     setAt(index);
-    flush();
+    saver.flush();
     heading.current.focus({ preventScroll: true });
     window.scrollTo(0, 0);
+  };
+  const flag = (question) => {
+    const next = flags.includes(question) ? flags.filter((f) => f !== question) : [...flags, question];
+    sessionStorage.setItem(`later-${id}`, JSON.stringify(next));
+    setFlags(next);
   };
   const question = questions[at];
   const empty = questions.filter((q) => isEmpty(responses[q.id])).length;
@@ -205,6 +267,12 @@ export default function Writing({ paper, ask, onDone }) {
         <p className={left < 60_000 ? 'timer low' : 'timer'}><span className="hidden">Time left </span>{clock(left)}</p>
         <p className="hidden" role="status">{spoken}</p>
       </div>
+      {stuck && (
+        <div className="error stack" role="alert">
+          <p><strong>Your paper is not handed in yet.</strong> {over ? 'The time is up, but t' : 'T'}he server cannot be reached. Keep this page open: it tries again every few seconds.</p>
+          {!over && <button type="button" onClick={() => { setEnding(false); setStuck(false); }}>Keep writing</button>}
+        </div>
+      )}
       {timesAway > 0 && <p className="notice" role="status">You left this page {count(timesAway, 'time')}. Your teacher can see this.</p>}
       <div className="writing-grid">
         <section className="sheet margin stack" aria-label="Question">
@@ -213,10 +281,10 @@ export default function Writing({ paper, ask, onDone }) {
             <p className="got">{marks(question.marks)}{question.penalty > 0 && <small>, −{question.penalty} if wrong</small>}</p>
           </div>
           <p className="question-text">{question.text}</p>
-          <fieldset className="plain" disabled={over || ending}><Answer key={question.id} question={question} response={responses[question.id]} onChange={(response, delay) => change(question.id, response, delay)} /></fieldset>
+          <fieldset className="plain" disabled={ending}><Answer key={question.id} question={question} response={responses[question.id]} onChange={(response, delay) => change(question.id, response, delay)} /></fieldset>
           <div className="buttons spread">
             <button type="button" disabled={at === 0} onClick={() => show(at - 1)}>Previous</button>
-            <button type="button" aria-pressed={flagged} onClick={() => setFlags(flagged ? flags.filter((f) => f !== question.id) : [...flags, question.id])}>Come back later</button>
+            <button type="button" aria-pressed={flagged} onClick={() => flag(question.id)}>Come back later</button>
             {at < questions.length - 1
               ? <button type="button" className="primary" onClick={() => show(at + 1)}>Next</button>
               : <button type="button" className="primary" disabled={ending} onClick={() => setAsking(true)}>Hand in</button>}
@@ -240,7 +308,7 @@ export default function Writing({ paper, ask, onDone }) {
         </nav>
       </div>
       {asking && !over && (
-        <Ask title="Hand in your paper?" yes="Hand in" no="Keep writing" onYes={handIn} onNo={() => setAsking(false)}>
+        <Ask title="Hand in your paper?" yes="Hand in" no="Keep writing" onYes={() => { setAsking(false); setEnding(true); }} onNo={() => setAsking(false)}>
           <p>{empty ? `${count(empty, 'question has', 'questions have')} no answer yet. ` : 'Every question has an answer. '}You cannot change anything after this.</p>
         </Ask>
       )}

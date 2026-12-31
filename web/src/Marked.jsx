@@ -34,7 +34,7 @@ export function SetMarks({ value, min, max, onSave, busy, label }) {
     <form className="set-marks" onSubmit={(event) => { event.preventDefault(); onSave(Number(text)); }}>
       <label><span className="hidden">{label}</span><input type="number" required step="0.25" min={min} max={max} value={text} onChange={(event) => setText(event.target.value)} /></label>
       <span>of {max}</span>
-      <button disabled={busy}>Save marks</button>
+      <button aria-disabled={busy}>Save marks</button>
     </form>
   );
 }
@@ -58,7 +58,7 @@ export default function Marked({ questions, onMarks, busy }) {
               </dl>
             )}
           {onMarks && question.response !== null && (
-            <SetMarks key={question.marks} value={question.marks} min={-question.penalty} max={question.outOf} busy={busy} label={`Marks for question ${i + 1}`} onSave={(value) => onMarks(question.id, value)} />
+            <SetMarks value={question.marks} min={-question.penalty} max={question.outOf} busy={busy} label={`Marks for question ${i + 1}`} onSave={(value) => onMarks(question.id, value)} />
           )}
         </li>
       ))}

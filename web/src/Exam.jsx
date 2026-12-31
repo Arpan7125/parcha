@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { count, fromField, KINDS, marks, stateOf, toField } from './format.js';
 import Results from './Results.jsx';
-import { Ask, go, Loading, Problem, Title, useAction, useLoad } from './ui.jsx';
+import { Ask, go, Loading, Problem, Title, useAction, useGuard, useLoad } from './ui.jsx';
 
 const HOUR = 3_600_000;
 const nextHour = (add) => toField(Math.ceil(Date.now() / HOUR) * HOUR + add * HOUR);
@@ -17,20 +17,25 @@ export default function ExamPage({ id, ask }) {
   return <Draft exam={data.exam} bank={data.questions} ask={ask} reload={reload} />;
 }
 
-function startOf(exam, bank) {
+let carried = ''; // why publishing failed, while a new exam moves from #/exam/new to its own page
+
+function startOf(exam) {
   if (!exam) return { title: '', instructions: '', minutes: '30', opens: nextHour(0), closes: nextHour(2), picks: [] };
   return {
     title: exam.title, instructions: exam.instructions, minutes: String(exam.minutes), opens: toField(exam.opensAt), closes: toField(exam.closesAt),
-    picks: exam.picks.filter((pick) => bank.some((q) => q.id === pick.questionId)).map((pick) => ({ ...pick, marks: String(pick.marks), penalty: String(pick.penalty) })),
+    picks: exam.picks.map((pick) => ({ ...pick, marks: String(pick.marks), penalty: String(pick.penalty) })),
   };
 }
 
 function Draft({ exam, bank, ask, reload }) {
-  const [form, setForm] = useState(() => startOf(exam, bank));
+  const [form, setForm] = useState(() => startOf(exam));
+  const [stored, setStored] = useState(form);
+  const [saved, setSaved] = useState(null);
   const [asking, setAsking] = useState('');
-  const [saved, setSaved] = useState(false);
-  const { run, busy, error } = useAction();
-  const change = (next) => { setSaved(false); setForm({ ...form, ...next }); };
+  const { run, busy, error } = useAction(carried);
+  useEffect(() => { carried = ''; }, []);
+  useGuard(form !== stored && !busy ? 'Leave without saving this exam?' : '', { links: true });
+  const change = (next) => setForm({ ...form, ...next });
   const set = (part) => (event) => change({ [part]: event.target.value });
   const setPick = (index, next) => change({ picks: form.picks.map((pick, i) => (i === index ? { ...pick, ...next } : pick)) });
   const move = (index, by) => {
@@ -55,7 +60,8 @@ function Draft({ exam, bank, ask, reload }) {
     if (publishing) return setAsking('publish');
     return run(async () => {
       const id = await store();
-      if (exam) setSaved(true);
+      setStored(form);
+      if (exam) setSaved(form);
       else go(`exam/${id}`);
     });
   };
@@ -63,8 +69,15 @@ function Draft({ exam, bank, ask, reload }) {
     setAsking('');
     run(async () => {
       const id = await store();
+      setStored(form);
       try {
+        const now = await ask('/teacher/questions');
+        const changed = form.picks.findIndex((pick) => JSON.stringify(now.find((q) => q.id === pick.questionId)?.body) !== JSON.stringify(bank.find((q) => q.id === pick.questionId)?.body));
+        if (changed >= 0) throw new Error(`Question ${changed + 1} was changed in your bank after you opened this page. Check it, then publish again.`);
         await ask(`/teacher/exams/${id}/publish`, { method: 'POST' });
+      } catch (problem) {
+        if (!exam) carried = `Not published. ${problem.message}`;
+        throw problem;
       } finally {
         if (exam) reload();
         else go(`exam/${id}`);
@@ -94,10 +107,10 @@ function Draft({ exam, bank, ask, reload }) {
             const name = `question ${i + 1}`;
             return (
               <li key={pick.questionId}>
-                <p>{question.body.text} <small>{KINDS[question.kind]}</small></p>
+                <p>{question ? <>{question.body.text} <small>{KINDS[question.kind]}</small></> : 'This question was deleted from your bank. Remove it here.'}</p>
                 <div className="pick-tools">
                   <label>Marks<input type="number" required min="0.25" max="100" step="0.25" value={pick.marks} onChange={(event) => setPick(i, { marks: event.target.value })} /></label>
-                  {question.kind !== 'written' && <label>Lost if wrong<input type="number" required min="0" max="100" step="0.25" value={pick.penalty} onChange={(event) => setPick(i, { penalty: event.target.value })} /></label>}
+                  {question?.kind !== 'written' && <label>Lost if wrong<input type="number" required min="0" max="100" step="0.25" value={pick.penalty} onChange={(event) => setPick(i, { penalty: event.target.value })} /></label>}
                   <button type="button" disabled={i === 0} aria-label={`Move ${name} up`} onClick={() => move(i, -1)}>↑</button>
                   <button type="button" disabled={i === form.picks.length - 1} aria-label={`Move ${name} down`} onClick={() => move(i, 1)}>↓</button>
                   <button type="button" aria-label={`Remove ${name}`} onClick={() => change({ picks: form.picks.filter((_, j) => j !== i) })}>Remove</button>
@@ -118,7 +131,7 @@ function Draft({ exam, bank, ask, reload }) {
         </ul>
       </div>
       <Problem>{error}</Problem>
-      <p role="status" className="small">{saved && 'Draft saved.'}</p>
+      <p role="status" className="small">{saved === form && 'Draft saved.'}</p>
       <div className="buttons">
         <a className="button" href="#/">{exam ? 'Back to exams' : 'Cancel'}</a>
         {exam && <button type="button" className="danger" onClick={() => setAsking('delete')}>Delete draft</button>}

@@ -29,7 +29,7 @@ button:hover:not(:disabled), .button:hover { background: #eef1fa; }
 .big { min-height: 54px; font-size: 1.15rem; }
 button:disabled, button[aria-disabled='true'] { opacity: .5; cursor: default; }
 button.link { border: 0; background: none; padding: .3rem 0; text-decoration: underline; text-underline-offset: 3px; justify-self: start; }
-:focus-visible { outline: 3px solid #e08a00; outline-offset: 2px; }
+:focus-visible { outline: 3px solid #b35900; outline-offset: 2px; }
 h1:focus { outline: none; }
 label, legend { font-weight: 600; }
 label input, label select, label textarea { font-weight: 400; }
@@ -118,7 +118,7 @@ main { width: min(62rem, 100%); margin: 0 auto; padding: 1.25rem clamp(.75rem, 3
 .option { display: flex; gap: .9rem; align-items: center; font-weight: 400; padding: .5rem; margin-inline: -.5rem; border-radius: 6px; cursor: pointer; position: relative; overflow-wrap: anywhere; }
 .option:hover { background: #f1f3fa; }
 .option input { position: absolute; opacity: 0; }
-.option:has(:focus-visible) { outline: 3px solid #e08a00; }
+.option:has(:focus-visible) { outline: 3px solid #b35900; }
 .bubble { flex: none; width: 34px; height: 34px; border: 2px solid var(--ink); border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 1rem; line-height: 1; color: var(--ink); background: radial-gradient(circle, var(--ink) 0 0) center / 0 0 no-repeat; transition: background-size .12s ease-out, color .12s; }
 .bubble.multi { border-radius: 8px; }
 .option input:checked + .bubble, .bubble.filled { background-size: 100% 100%; color: #fff; }
@@ -129,7 +129,7 @@ main { width: min(62rem, 100%); margin: 0 auto; padding: 1.25rem clamp(.75rem, 3
 .number.done { background: var(--ink); color: #fff; }
 .number.done:hover { background: #2b3d8c; }
 .number[aria-current] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--rule); }
-.number.flagged::after { content: ''; position: absolute; top: 0; right: 0; width: 12px; height: 12px; border-radius: 50%; background: #e08a00; border: 2px solid #fff; }
+.number.flagged::after { content: ''; position: absolute; top: 0; right: 0; width: 12px; height: 12px; border-radius: 50%; background: #b35900; border: 2px solid #fff; }
 
 .score { font: 700 2.6rem/1.1 Martel, serif; color: var(--ink); }
 .score small { font: 400 1.1rem Mukta, sans-serif; }

@@ -90,6 +90,6 @@ test('question and exam forms are checked', () => {
 
 test('the CSV cannot carry a formula or break its columns', () => {
   assert.equal(toCsv([['=1+1', '@x', 'a,"b"', -2, null]]), '\uFEFF\'=1+1,\'@x,"a,""b""",-2,\r\n');
-  const csv = resultsCsv({ exam: { questions: [{ marks: 2 }, { marks: 1 }] }, attempts: [{ name: '=HYPERLINK("x")', score: -0.5, submittedAt: 'now', timesAway: 0 }] });
+  const csv = resultsCsv({ exam: { questions: [{ marks: 2 }, { marks: 1 }] }, attempts: [{ name: '=HYPERLINK("x")', score: -0.5, submittedAt: '2027-01-01T10:00:00Z', timesAway: 0 }] });
   assert.match(csv, /"'=HYPERLINK\(""x""\)",,-0.5,3/);
 });

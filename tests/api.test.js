@@ -112,6 +112,15 @@ test('a flood from one address does not stop the signed-in people behind it', as
   assert.equal((await call('/api/student/papers', { token })).status, 200);
 });
 
+test('only wrong exam codes count as tries', async () => {
+  const { call } = await serve({ demo: true, limits: { codes: 3 } });
+  const { student, code } = (await call('/api/demo', { method: 'POST' })).body;
+  const lookUp = async (value) => (await call('/api/student/look-up', { token: student, body: { code: value } })).status;
+  for (let i = 0; i < 8; i += 1) assert.equal(await lookUp(code), 200);
+  for (let i = 0; i < 3; i += 1) assert.equal(await lookUp('AAAAAAAA'), 404);
+  assert.equal(await lookUp('AAAAAAAA'), 429);
+});
+
 test('demo: private classes that cannot see each other', async () => {
   const { call, db } = await serve({ demo: true });
   const start = async () => (await call('/api/demo', { method: 'POST' })).body;

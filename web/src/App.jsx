@@ -3,7 +3,7 @@ import { ApiError, call, saveSession, savedSession } from './api.js';
 import Start from './Start.jsx';
 import Student from './Student.jsx';
 import Teacher from './Teacher.jsx';
-import { Loading } from './ui.jsx';
+import { Loading, mayLeave } from './ui.jsx';
 
 export default function App() {
   const [demo, setDemo] = useState(null);
@@ -48,11 +48,13 @@ export default function App() {
 
   const isTeacher = me.role === 'teacher';
   const other = demo && session[isTeacher ? 'student' : 'teacher'];
-  const switchSide = () => {
+  const switchSide = async () => {
+    if (isTeacher && !await mayLeave()) return;
     window.location.hash = '';
     enter({ ...session, token: other });
   };
   const signOut = async () => {
+    if (!await mayLeave()) return;
     await call('/sign-out', { token, method: 'POST' }).catch(() => {});
     enter(null);
   };

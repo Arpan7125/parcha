@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+const decode = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
 const subscribe = (listener) => {
   window.addEventListener('hashchange', listener);
   return () => window.removeEventListener('hashchange', listener);
 };
-export const useRoute = () => useSyncExternalStore(subscribe, () => window.location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean);
+export const useRoute = () => useSyncExternalStore(subscribe, () => window.location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean).map(decode);
 export const go = (path) => { window.location.hash = `/${path}`; };
 
 let firstPage = true;
@@ -12,6 +13,7 @@ let firstPage = true;
 export function usePageFocus() {
   const heading = useRef(null);
   useEffect(() => {
+    document.title = `${heading.current.textContent} | Parcha`;
     if (!firstPage) {
       heading.current.focus({ preventScroll: true });
       window.scrollTo(0, 0);
@@ -46,8 +48,8 @@ export function useLoad(load, everyMs = 0) {
 }
 
 /** Run one action at a time and keep its error for the page to show. */
-export function useAction() {
-  const [error, setError] = useState('');
+export function useAction(firstError = '') {
+  const [error, setError] = useState(firstError);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const run = useCallback(async (action) => {
@@ -79,7 +81,11 @@ export function Loading({ error, reload }) {
 /** A question to the person before something that cannot be undone. Not confirm(), which counts as leaving the exam page. */
 export function Ask({ title, children, yes, no = 'Go back', onYes, onNo, danger = false }) {
   const box = useRef(null);
-  useEffect(() => { box.current.showModal(); }, []);
+  useLayoutEffect(() => {
+    const dialog = box.current;
+    dialog.showModal();
+    return () => dialog.close(); // gives the focus back to the button that opened it
+  }, []);
   return (
     <dialog ref={box} aria-labelledby="ask-title" onCancel={(event) => { event.preventDefault(); onNo(); }}>
       <h2 id="ask-title">{title}</h2>
@@ -90,4 +96,32 @@ export function Ask({ title, children, yes, no = 'Go back', onYes, onNo, danger 
       </div>
     </dialog>
   );
+}
+
+let guard = null;
+/** While `message` is set, ask before leaving. With `links`, that covers links in the app and closing the tab too. */
+export function useGuard(message, { links = false, beforeSignOut } = {}) {
+  useEffect(() => {
+    if (!message) return undefined;
+    guard = { message, beforeSignOut };
+    const click = (event) => {
+      if (event.target.closest?.('a[href^="#"]') && !window.confirm(message)) event.preventDefault();
+    };
+    const unload = (event) => event.preventDefault();
+    if (links) {
+      document.addEventListener('click', click, true);
+      window.addEventListener('beforeunload', unload);
+    }
+    return () => {
+      guard = null;
+      document.removeEventListener('click', click, true);
+      window.removeEventListener('beforeunload', unload);
+    };
+  }, [message, links, beforeSignOut]);
+}
+export async function mayLeave() {
+  if (!guard) return true;
+  const { message, beforeSignOut } = guard;
+  if (beforeSignOut) await Promise.race([beforeSignOut(), new Promise((resolve) => { setTimeout(resolve, 5000); })]);
+  return window.confirm(message);
 }

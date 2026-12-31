@@ -24,7 +24,7 @@ export default function Marking({ id, ask }) {
             {list.map((a, i) => (
               <li key={a.attemptId} className={a.marks === null ? 'open' : ''}>
                 <p className="given">{a.response}</p>
-                <SetMarks key={a.marks} value={a.marks} min={0} max={a.outOf} busy={busy} label={`Marks for answer ${i + 1}`}
+                <SetMarks value={a.marks} min={0} max={a.outOf} busy={busy} label={`Marks for answer ${i + 1}`}
                   onSave={(marks) => run(async () => { await ask(`/teacher/papers/${a.attemptId}/marks/${a.questionId}`, { method: 'PUT', body: { marks } }); await reload(); })} />
               </li>
             ))}

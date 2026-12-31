@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
+/** Made by scripts/prepare-demo.js during the build. Without it, starting is only slower and needs more memory. */
+export const EMPTY_DATABASE = new URL('./demo/empty.tar.gz', import.meta.url);
 const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
 
 /** A PostgreSQL server. */
@@ -37,9 +39,10 @@ export async function openPostgres(connectionString) {
 /** PostgreSQL inside this process and in memory, for the demo and quick tests. The SQL is the same. */
 export async function openInMemory() {
   const { PGlite } = await import('@electric-sql/pglite');
+  const prepared = await readFile(EMPTY_DATABASE).catch(() => null);
   // Small buffers and a short log: the demo has to fit on a server with 512 MB.
   const settings = ['shared_buffers=16MB', 'wal_buffers=1MB', 'min_wal_size=32MB', 'max_wal_size=32MB'];
-  const db = await PGlite.create({ startParams: [...PGlite.defaultStartParams, ...settings.flatMap((setting) => ['-c', setting])] });
+  const db = await PGlite.create({ ...(prepared && { loadDataDir: new Blob([prepared]) }), startParams: [...PGlite.defaultStartParams, ...settings.flatMap((setting) => ['-c', setting])] });
   await db.exec(schema);
   return {
     query: async (sql, values) => (await db.query(sql, values)).rows,

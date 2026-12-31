@@ -117,7 +117,9 @@ export function createApp({ db, demo = false, trustProxyHops = 0, now = () => ne
   teacher.put('/papers/:id/marks/:questionId', body(schemas.marks), send((req) => teaching.setMarks(req.account, req.params.id, req.params.questionId, req.input.marks)));
 
   const student = routesFor('student');
-  const codes = limit(limits.codes ?? 30, 5 * 60_000, 'Too many codes tried. Wait 5 minutes.', perPerson);
+  const codes = limit(limits.codes ?? 30, 5 * 60_000, 'Too many wrong codes. Wait 5 minutes.', perPerson, {
+    skipSuccessfulRequests: true, requestWasSuccessful: (req, res) => res.statusCode !== 404,
+  });
   student.get('/papers', send((req) => papers.mine(req.account)));
   student.post('/look-up', codes, body(schemas.code), send((req) => papers.lookUp(req.account, req.input.code)));
   student.post('/start', codes, body(schemas.code), send((req) => papers.start(req.account, req.input.code)));

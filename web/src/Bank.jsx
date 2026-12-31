@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { count, KINDS } from './format.js';
-import { Ask, go, Loading, Problem, Title, useAction, useLoad } from './ui.jsx';
+import { Ask, go, Loading, Problem, Title, useAction, useGuard, useLoad } from './ui.jsx';
 
 export default function Bank({ ask }) {
   const { data: questions, error, reload } = useLoad(useCallback(() => ask('/teacher/questions'), [ask]));
@@ -25,7 +25,7 @@ export default function Bank({ ask }) {
 
 const BLANK = {
   kind: 'single', topic: '', text: '', value: '', tolerance: '0', accepted: '', guide: '',
-  options: [{ text: '', correct: true }, { text: '', correct: false }, { text: '', correct: false }, { text: '', correct: false }],
+  options: Array.from({ length: 4 }, () => ({ text: '', correct: false })),
 };
 const toForm = ({ kind, topic, body }) => ({
   ...BLANK, kind, topic, text: body.text,
@@ -47,20 +47,22 @@ export function QuestionForm({ id, ask }) {
   if (!questions) return <Loading error={error} reload={reload} />;
   const question = questions.find((q) => q.id === id);
   if (id !== 'new' && !question) return <><Title>This question is gone</Title><p><a href="#/bank">Back to the question bank</a></p></>;
-  return <Fields id={id} start={question ? toForm(question) : BLANK} topics={[...new Set(questions.map((q) => q.topic))]} ask={ask} />;
+  return <Fields id={id} question={question} topics={[...new Set(questions.map((q) => q.topic))]} ask={ask} />;
 }
 
-function Fields({ id, start, topics, ask }) {
+function Fields({ id, question, topics, ask }) {
+  const [start] = useState(() => (question ? toForm(question) : BLANK));
   const [form, setForm] = useState(start);
   const [deleting, setDeleting] = useState(false);
   const { run, busy, error } = useAction();
+  useGuard(form !== start && !busy ? 'Leave without saving this question?' : '', { links: true });
   const isNew = id === 'new';
   const set = (part) => (event) => setForm({ ...form, [part]: event.target.value });
   const choice = form.kind === 'single' || form.kind === 'multi';
   const setOption = (index, change) => setForm({ ...form, options: form.options.map((option, i) => (i === index ? { ...option, ...change } : form.kind === 'single' && change.correct ? { ...option, correct: false } : option)) });
   const setKind = (event) => {
     const kind = event.target.value;
-    const first = Math.max(0, form.options.findIndex((o) => o.correct));
+    const first = form.options.findIndex((o) => o.correct);
     setForm({ ...form, kind, options: kind === 'single' ? form.options.map((o, i) => ({ ...o, correct: i === first })) : form.options });
   };
   const save = (event) => {
@@ -84,7 +86,7 @@ function Fields({ id, start, topics, ask }) {
           <legend>Options. Mark the right {form.kind === 'single' ? 'one' : 'ones'}. Students see them in a random order.</legend>
           {form.options.map((option, i) => (
             <div key={i} className="edit-option">
-              <input type={form.kind === 'single' ? 'radio' : 'checkbox'} name="correct" aria-label={`Option ${i + 1} is right`} checked={option.correct} onChange={(event) => setOption(i, { correct: event.target.checked })} />
+              <input type={form.kind === 'single' ? 'radio' : 'checkbox'} name="correct" required={form.kind === 'single'} aria-label={`Option ${i + 1} is right`} checked={option.correct} onChange={(event) => setOption(i, { correct: event.target.checked })} />
               <input aria-label={`Option ${i + 1}`} maxLength={300} value={option.text} onChange={(event) => setOption(i, { text: event.target.value })} />
             </div>
           ))}

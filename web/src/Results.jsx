@@ -51,7 +51,7 @@ export default function Results({ id, ask, onDraft }) {
         </div>
       </div>
 
-      {attempts.length === 0 && <p className="sheet">Nobody has started yet. This page updates by itself.</p>}
+      {attempts.length === 0 && <p className="sheet">{state === 'closed' ? 'Nobody took this exam.' : 'Nobody has started yet. This page updates by itself.'}</p>}
       {attempts.length > 0 && (
         <section className="sheet stack" aria-labelledby="papers">
           <div className="page-head">

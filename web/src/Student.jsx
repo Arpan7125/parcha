@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { clock, count, marks, when } from './format.js';
 import Marked from './Marked.jsx';
 import { go, Loading, Problem, Title, useAction, useLoad, useRoute } from './ui.jsx';
@@ -45,6 +45,12 @@ function Home({ ask, demoCode }) {
 function Lobby({ code, ask }) {
   const { data: exam, error, reload } = useLoad(useCallback(() => ask('/student/look-up', { body: { code } }), [ask, code]));
   const { run, busy, error: problem } = useAction();
+  const wait = exam ? new Date(exam.opensAt) - new Date(exam.now) : 0;
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const timer = setTimeout(reload, Math.min(wait + 200, 60_000));
+    return () => clearTimeout(timer);
+  }, [exam, wait, reload]);
   if (!exam) {
     return (
       <main className="stack">
@@ -75,10 +81,10 @@ function Lobby({ code, ask }) {
           {exam.maxPenalty > 0 && <li>Some wrong answers cost up to {marks(exam.maxPenalty)}. Leaving a question empty costs nothing.</li>}
           <li>If you leave the exam page, your teacher sees when and for how long.</li>
         </ul>
-        <Problem>{problem}</Problem>
+        <Problem>{problem || error}</Problem>
         {exam.attemptId
           ? <p><a className="button primary" href={`#/paper/${exam.attemptId}`}>Go to your paper</a></p>
-          : state === 'early' ? <><p className="notice">Opens {when(exam.opensAt)}.</p><button type="button" onClick={reload}>Check again</button></>
+          : state === 'early' ? <><p className="notice">Opens {when(exam.opensAt)}. The Start button appears here by itself.</p><button type="button" onClick={reload}>Check again</button></>
             : state === 'late' ? <p className="notice">This exam has closed.</p>
               : (
                 <>
@@ -93,23 +99,30 @@ function Lobby({ code, ask }) {
 
 function Paper({ id, ask }) {
   const { data: paper, error, reload } = useLoad(useCallback(() => ask(`/student/papers/${id}`), [ask, id]));
+  const [lost, setLost] = useState(null); // numbers of the questions whose last answer came too late, once handed in
+  if (lost) return <Result id={id} ask={ask} lost={lost} />;
   if (!paper) return <main><Loading error={error} reload={reload} /></main>;
   if (paper.handedIn) return <Result id={id} ask={ask} />;
-  return <Writing paper={paper} ask={ask} onDone={reload} />;
+  return <Writing paper={paper} ask={ask} onDone={setLost} />;
 }
 
-function Result({ id, ask }) {
+function Result({ id, ask, lost = [] }) {
   const { data: result, error, reload } = useLoad(useCallback(() => ask(`/student/papers/${id}/result`), [ask, id]));
-  if (!result) return <main><Loading error={error} reload={reload} /></main>;
+  const late = lost.length > 0 && (
+    <p className="error" role="alert"><strong>Your last change to question {lost.join(', ')} came too late and was not saved.</strong> What was saved before that counts. Tell your teacher if the connection was the reason.</p>
+  );
+  if (!result) return <main><p role="status"><strong>Your paper is handed in.</strong></p>{late}<Loading error={error} reload={reload} /></main>;
   const sum = (part) => result.questions.reduce((total, q) => total + q[part], 0);
   return (
     <main>
       <div className="sheet margin stack">
         <Title>{result.title}</Title>
         <p>{result.endedBy === 'time' ? 'Collected when the time was up,' : 'Handed in'} {when(result.submittedAt)}.</p>
+        {late}
+        <Problem>{error}</Problem>
         {result.questions
           ? <><p className="score">{Math.round(sum('marks') * 100) / 100}<small> of {marks(sum('outOf'))}</small></p><Marked questions={result.questions} /></>
-          : <><p className="notice">Your answers are in. You will see your marks and the right answers here once your teacher sends out the results.</p><button type="button" onClick={reload}>Check again</button></>}
+          : <><p className="notice">Your paper is in. You will see your marks and the right answers here once your teacher sends out the results.</p><button type="button" onClick={reload}>Check again</button></>}
         <p><a href="#/">Back to your exams</a></p>
       </div>
     </main>
