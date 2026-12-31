@@ -33,9 +33,13 @@ export function finishAttempt(db, attemptId, { now, force = false }) {
   });
 }
 
-/** Collect papers whose time is over, also when the student's browser is gone. */
-export async function finishOverdue(db, now) {
-  const overdue = await db.query('select id from attempts where submitted_at is null and due_at <= $1 order by due_at limit 200', [new Date(now.getTime() - GRACE_MS)]);
+/** Collect papers whose time is over, also when the student's browser is gone. One exam's, one student's, or all. */
+export async function finishOverdue(db, now, { examId = null, studentId = null } = {}) {
+  const overdue = await db.query(
+    `select id from attempts where submitted_at is null and due_at <= $1
+       and ($2::uuid is null or exam_id = $2) and ($3::uuid is null or student_id = $3) order by due_at limit 200`,
+    [new Date(now.getTime() - GRACE_MS), examId, studentId],
+  );
   for (const { id } of overdue) await finishAttempt(db, id, { now });
 }
 
@@ -56,7 +60,7 @@ export class Papers {
   }
 
   async mine(student) {
-    await finishOverdue(this.db, this.now());
+    await finishOverdue(this.db, this.now(), { studentId: student.id });
     return this.db.query(
       `select a.id, e.title, e.code, a.started_at as "startedAt", a.submitted_at as "submittedAt", e.released_at as "releasedAt",
          case when e.released_at is not null then (select sum(marks) from answers where attempt_id = a.id) end as score,

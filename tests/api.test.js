@@ -94,6 +94,24 @@ test('sign-in tries are limited per email, so a class behind one address can sti
   assert.equal(await attempt('b@example.com', PASSWORD), 200);
 });
 
+test('correct sign-ins never count as tries, and guesses from many addresses do add up', async () => {
+  const { call } = await serve({ trustProxyHops: 1, limits: { entry: 3, email: 5 } });
+  await join(call, 'student', 'a@example.com');
+  const attempt = async (address, password) => (await call('/api/sign-in', { body: { email: 'a@example.com', password }, headers: { 'x-forwarded-for': address } })).status;
+  for (let i = 0; i < 6; i += 1) assert.equal(await attempt('10.0.0.1', PASSWORD), 200);
+  for (let i = 0; i < 5; i += 1) assert.equal(await attempt(`10.0.1.${i}`, 'guess'), 401);
+  assert.equal(await attempt('10.0.2.1', 'guess'), 429);
+});
+
+test('a flood from one address does not stop the signed-in people behind it', async () => {
+  const { call } = await serve({ limits: { address: 5 } });
+  const token = await join(call, 'student', 'a@example.com');
+  for (let i = 0; i < 6; i += 1) await call('/api/config');
+  assert.equal((await call('/api/config')).status, 429);
+  assert.equal((await call('/api/me', { token: 'f'.repeat(64) })).status, 429);
+  assert.equal((await call('/api/student/papers', { token })).status, 200);
+});
+
 test('demo: private classes that cannot see each other', async () => {
   const { call, db } = await serve({ demo: true });
   const start = async () => (await call('/api/demo', { method: 'POST' })).body;
@@ -116,11 +134,14 @@ test('demo: private classes that cannot see each other', async () => {
 test('demo: one address cannot push out the others, and idle classes are deleted', async () => {
   const db = await openInMemory();
   after(() => db.close());
-  const visitors = new Visitors({ db, max: 3, maxEach: 2, idleMs: 0 });
+  const visitors = new Visitors({ db, max: 3, maxEach: 2, idleMs: 0, busyMs: 0 });
   await visitors.start('quiet');
   for (let i = 0; i < 4; i += 1) await visitors.start('greedy');
   assert.deepEqual([...visitors.demos.values()].map((d) => d.address), ['quiet', 'greedy', 'greedy']);
   assert.equal((await db.query('select count(distinct demo_id)::int as count from accounts'))[0].count, 3);
+  visitors.busyMs = 60_000;
+  await assert.rejects(visitors.start('greedy'), /in use/, 'a class in use is never taken away');
+  assert.equal(visitors.demos.size, 3);
   await new Promise((resolve) => { setTimeout(resolve, 5); });
   await visitors.clear();
   assert.equal((await db.query('select count(*)::int as count from accounts'))[0].count, 0);

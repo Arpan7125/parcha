@@ -28,6 +28,9 @@ test('numbers allow the tolerance, including its edge', () => {
   for (const right of ['3.14', ' 3.15 ', '3.13', '+3.14', '314e-2']) assert.equal(mark(number, right), 2, right);
   for (const wrong of ['3.16', '3,14', '22/7', 'pi', 'Infinity', '0x3']) assert.equal(mark(number, wrong), -0.5, wrong);
   assert.equal(toNumber('−5'), -5);
+  const big = build('number', { value: 2 ** 32, tolerance: 0 });
+  assert.equal(mark(big, '4294967296'), 2);
+  assert.equal(mark(big, '4294967295'), -0.5);
   assert.equal(mark(build('number', { value: 0.3, tolerance: 0 }), String(0.1 + 0.2)), 2);
 });
 

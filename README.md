@@ -16,7 +16,7 @@ npm run build
 npm run demo
 ```
 
-Open http://localhost:3000. You get a private sample class with invented classmates. Take the open quiz as a student, then switch to the teacher and find your own paper there. No database is needed: the demo keeps everything in memory and deletes a class after an hour without use.
+Open http://localhost:3000. You get a private sample class with invented classmates. Take the open quiz as a student, then switch to the teacher and find your own paper there. No database is needed: the demo keeps everything in memory and deletes a class after an hour without use, or after ten minutes when every place is taken.
 
 ## What it does
 
@@ -41,12 +41,13 @@ An empty answer never costs marks.
 - **No answer is lost at the end.** Saving and handing in lock the same row, so the last answer is either marked or refused, never dropped in silence. If the connection fails, the page says so and keeps trying.
 - **The key stays on the server.** Papers are built field by field without it. Option ids are random, so they say nothing about the answer.
 - **Published means fixed.** Publishing copies the questions. Later edits to the bank cannot change an exam students have seen.
-- **A class can share one address.** Limits on requests count people, and limits on password tries count emails, so 40 students behind one college network can all get in.
+- **A class can share one address.** Limits on requests count people, and limits on wrong passwords count per email, so 40 students behind one college network can all get in.
 
 ## What it does not do
 
 - **It does not stop cheating.** It records when a student leaves the exam page and for how long. That can also be a notification or a crash, so treat it as a reason to ask and not as proof. It cannot see a second phone or another person in the room. There is no camera, on purpose.
 - An answer typed while the connection is down is lost if the page is closed before it comes back. The page warns before closing.
+- Someone who keeps typing wrong passwords for your email from your own network can hold up your sign-in for five minutes. Sign in before the exam starts. Those already signed in are not affected.
 - No password reset and no email check. Anyone can sign up as a teacher, and sees only their own exams.
 - It has been tested by automated tests and by hand, not with a real class.
 

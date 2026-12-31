@@ -30,6 +30,8 @@ jobs:
         run: npm test
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      - name: The demo fits on a small server
+        run: docker run --rm --memory=512m --memory-swap=512m -v "$PWD:/app" -w /app node:22-slim node scripts/check-memory.js
       - name: Start the demo and the real server
         run: |
           DEMO_MODE=true PORT=3100 node server/index.js &

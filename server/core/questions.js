@@ -37,7 +37,12 @@ export function readResponse({ kind, body }, response) {
 }
 
 function isRight({ kind, body }, response) {
-  if (kind === 'number') return Math.abs(toNumber(response) - body.value) <= body.tolerance + 1e-9 * Math.max(1, Math.abs(body.value));
+  if (kind === 'number') {
+    const answer = toNumber(response);
+    // Room for the rounding of decimals like 0.1 + 0.2, and nothing more.
+    const rounding = 4 * Number.EPSILON * Math.max(Math.abs(answer), Math.abs(body.value));
+    return Math.abs(answer - body.value) <= body.tolerance + rounding;
+  }
   if (kind === 'short') return body.accepted.some((answer) => tidy(answer) === tidy(response));
   return response.length === body.correct.length && response.every((id) => body.correct.includes(id));
 }

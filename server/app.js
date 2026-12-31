@@ -5,7 +5,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import * as accounts from './core/accounts.js';
 import { AppError } from './core/errors.js';
 import { finishOverdue, Papers } from './core/papers.js';
-import { Teaching } from './core/teaching.js';
+import { DEMO_LIMITS, LIMITS, Teaching } from './core/teaching.js';
 import { Visitors } from './demo/visitors.js';
 import * as schemas from './schemas.js';
 
@@ -13,7 +13,7 @@ const WEB = fileURLToPath(new URL('../web/dist', import.meta.url));
 
 export function createApp({ db, demo = false, trustProxyHops = 0, now = () => new Date(), limits = {} }) {
   const app = express();
-  const teaching = new Teaching({ db, now });
+  const teaching = new Teaching({ db, now, limits: demo ? DEMO_LIMITS : LIMITS });
   const papers = new Papers({ db, now });
   const visitors = demo ? new Visitors({ db }) : null;
 
@@ -21,8 +21,8 @@ export function createApp({ db, demo = false, trustProxyHops = 0, now = () => ne
   app.disable('x-powered-by');
   app.use(helmet({ contentSecurityPolicy: { directives: { fontSrc: ["'self'"], styleSrc: ["'self'"], upgradeInsecureRequests: null } } }));
 
-  const limit = (perWindow, windowMs, message, keyGenerator) => rateLimit({
-    limit: perWindow, windowMs, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: message }, ...(keyGenerator && { keyGenerator }),
+  const limit = (perWindow, windowMs, message, keyGenerator, more) => rateLimit({
+    limit: perWindow, windowMs, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: message }, ...(keyGenerator && { keyGenerator }), ...more,
   });
   const QUARTER = 15 * 60_000;
   const perPerson = (req) => req.account.id;
@@ -35,7 +35,14 @@ export function createApp({ db, demo = false, trustProxyHops = 0, now = () => ne
 
   const api = express.Router();
   // A whole class can share one address, so the tight limits count people and not addresses.
-  api.use(limit(limits.address ?? 3000, 60_000, 'Too many requests from your network. Wait a minute.'));
+  // Signed-in people do not count towards their address, so one of them cannot block the others.
+  api.use(async (req, res, next) => {
+    const [, token] = /^Bearer ([0-9a-f]{64})$/.exec(req.get('authorization') ?? '') ?? [];
+    const account = token && await accounts.accountForToken(db, token);
+    if (account) Object.assign(req, { account, token });
+    next();
+  });
+  api.use(limit(limits.address ?? 3000, 60_000, 'Too many requests from your network. Wait a minute.', undefined, { skip: (req) => Boolean(req.account) }));
   api.use(express.json({ limit: '100kb' }));
 
   // Open to everyone
@@ -53,19 +60,18 @@ export function createApp({ db, demo = false, trustProxyHops = 0, now = () => ne
       '/sign-in',
       limit(limits.signIn ?? 300, QUARTER, 'Too many sign-ins from your network. Wait 15 minutes.'),
       body(schemas.signIn),
-      limit(limits.entry ?? 10, QUARTER, 'Too many tries. Wait 15 minutes.', (req) => `${ipKeyGenerator(req.ip)} ${req.input.email}`),
+      // Only wrong passwords count: a few for one address, and more in all, for guesses spread over many addresses.
+      limit(limits.entry ?? 10, 5 * 60_000, 'Too many wrong passwords. Wait 5 minutes.', (req) => `${ipKeyGenerator(req.ip)} ${req.input.email}`, { skipSuccessfulRequests: true }),
+      limit(limits.email ?? 60, QUARTER, 'Too many wrong passwords. Wait 15 minutes.', (req) => req.input.email, { skipSuccessfulRequests: true }),
       async (req, res) => res.json({ token: await accounts.signIn(db, req.input) }),
     );
   }
 
   // Signed in
 
-  api.use(async (req, res, next) => {
-    const [, token] = /^Bearer ([0-9a-f]{64})$/.exec(req.get('authorization') ?? '') ?? [];
-    const account = token && await accounts.accountForToken(db, token);
-    if (!account) throw new AppError(401, demo ? 'This demo has ended. Start a new one.' : 'Please sign in again.');
-    visitors?.touch(account.demoId);
-    Object.assign(req, { account, token });
+  api.use((req, res, next) => {
+    if (!req.account) throw new AppError(401, demo ? 'This demo has ended. Start a new one.' : 'Please sign in again.');
+    visitors?.touch(req.account.demoId);
     next();
   });
   api.use(limit(limits.person ?? 300, 60_000, 'Too many requests. Wait a minute.', perPerson));
@@ -101,7 +107,7 @@ export function createApp({ db, demo = false, trustProxyHops = 0, now = () => ne
   teacher.get('/exams/:id', send((req) => teaching.exam(req.account, req.params.id)));
   teacher.put('/exams/:id', body(schemas.exam), send((req) => teaching.editExam(req.account, req.params.id, req.input)));
   teacher.delete('/exams/:id', send((req) => teaching.deleteExam(req.account, req.params.id)));
-  teacher.post('/exams/:id/publish', send((req) => teaching.publish(req.account, req.params.id)));
+  teacher.post('/exams/:id/publish', limit(limits.publish ?? 20, 60_000, 'Too many exams published at once. Wait a minute.', perPerson), send((req) => teaching.publish(req.account, req.params.id)));
   teacher.post('/exams/:id/unpublish', send((req) => teaching.unpublish(req.account, req.params.id)));
   teacher.post('/exams/:id/end', send((req) => teaching.endNow(req.account, req.params.id)));
   teacher.post('/exams/:id/release', send((req) => teaching.release(req.account, req.params.id)));

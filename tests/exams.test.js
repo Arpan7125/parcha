@@ -156,6 +156,19 @@ onEachDatabase('exams', (setup, db) => {
     }
   });
 
+  test('results go out only for an exam somebody took, and never open a later one', async () => {
+    const t = await setup();
+    const empty = await t.exam(['single']);
+    t.pass(121 * MINUTE);
+    await assert.rejects(t.teaching.release(t.teacher, empty.id), refused(409, /Nobody took/));
+    const exam = await t.exam(['single']);
+    const s = await t.sit(exam, await t.person('student'));
+    t.pass(121 * MINUTE);
+    await t.teaching.release(t.teacher, exam.id);
+    assert.ok((await s.row()).submitted_at);
+    await assert.rejects(t.teaching.unpublish(t.teacher, exam.id), refused(409, /results are out/));
+  });
+
   test('publishing needs questions that still exist and a closing time ahead', async () => {
     const t = await setup();
     const empty = await t.teaching.addExam(t.teacher, t.examInput([]));

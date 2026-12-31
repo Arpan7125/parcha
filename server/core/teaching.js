@@ -4,6 +4,7 @@ import { finishAttempt, finishOverdue, markedQuestions } from './papers.js';
 import { toBody } from './questions.js';
 
 export const LIMITS = { questions: 300, exams: 100 };
+export const DEMO_LIMITS = { questions: 40, exams: 10 }; // a demo class lives in memory
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0, O, 1 or I
 const newCode = () => Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
 
@@ -12,8 +13,8 @@ const EXAM = `id, title, instructions, minutes, opens_at as "opensAt", closes_at
 
 /** Everything a teacher can do. Every query names the teacher, so nobody reaches another teacher's data. */
 export class Teaching {
-  constructor({ db, now = () => new Date() }) {
-    Object.assign(this, { db, now });
+  constructor({ db, now = () => new Date(), limits = LIMITS }) {
+    Object.assign(this, { db, now, limits });
   }
 
   // Question bank
@@ -24,7 +25,7 @@ export class Teaching {
 
   async addQuestion(teacher, input) {
     const [{ count }] = await this.db.query('select count(*)::int as count from questions where teacher_id = $1', [teacher.id]);
-    if (count >= LIMITS.questions) throw new AppError(409, `The bank holds ${LIMITS.questions} questions. Delete some first.`);
+    if (count >= this.limits.questions) throw new AppError(409, `The bank holds ${this.limits.questions} questions. Delete some first.`);
     const id = randomUUID();
     await this.db.query('insert into questions values ($1, $2, $3, $4, $5::jsonb, $6)', [id, teacher.id, input.topic, input.kind, JSON.stringify(toBody(input)), this.now()]);
     return { id };
@@ -71,7 +72,7 @@ export class Teaching {
 
   async addExam(teacher, input) {
     const [{ count }] = await this.db.query('select count(*)::int as count from exams where teacher_id = $1', [teacher.id]);
-    if (count >= LIMITS.exams) throw new AppError(409, `You have ${LIMITS.exams} exams. Delete some drafts first.`);
+    if (count >= this.limits.exams) throw new AppError(409, `You have ${this.limits.exams} exams. Delete some drafts first.`);
     const id = randomUUID();
     await this.db.query(
       'insert into exams (id, teacher_id, title, instructions, minutes, opens_at, closes_at, picks, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)',
@@ -119,7 +120,8 @@ export class Teaching {
   /** Back to a draft, only while nobody has started. The old code stops working. */
   unpublish(teacher, id) {
     return this.db.tx(async (query) => {
-      await this.#exam(query, teacher, id, 'for update');
+      const exam = await this.#exam(query, teacher, id, 'for update');
+      if (exam.releasedAt) throw new AppError(409, 'The results are out, so this exam cannot change.');
       const [started] = await query('select 1 from attempts where exam_id = $1 limit 1', [id]);
       if (started) throw new AppError(409, 'A student has already started, so this exam cannot change.');
       await query('delete from exam_questions where exam_id = $1', [id]);
@@ -145,15 +147,17 @@ export class Teaching {
   }
 
   async release(teacher, id) {
-    await finishOverdue(this.db, this.now());
+    await finishOverdue(this.db, this.now(), { examId: id });
     await this.db.tx(async (query) => {
       const exam = await this.#exam(query, teacher, id, 'for update');
       if (!exam.publishedAt || exam.closesAt > this.now()) throw new AppError(409, 'Results can go out once the exam has closed.');
-      const [{ open, unmarked }] = await query(
-        `select (select count(*)::int from attempts where exam_id = $1 and submitted_at is null) as open,
+      const [{ papers, open, unmarked }] = await query(
+        `select (select count(*)::int from attempts where exam_id = $1) as papers,
+           (select count(*)::int from attempts where exam_id = $1 and submitted_at is null) as open,
            (select count(*)::int from answers n join attempts a on a.id = n.attempt_id where a.exam_id = $1 and n.marks is null) as unmarked`,
         [id],
       );
+      if (!papers) throw new AppError(409, 'Nobody took this exam, so there are no results.');
       if (open) throw new AppError(409, 'The last papers are still coming in. Try again in a few seconds.');
       if (unmarked) throw new AppError(409, `${unmarked} written ${unmarked === 1 ? 'answer still needs' : 'answers still need'} your marks.`);
       await query('update exams set released_at = coalesce(released_at, $2) where id = $1', [id, this.now()]);
@@ -163,7 +167,7 @@ export class Teaching {
   // Results
 
   async results(teacher, id) {
-    await finishOverdue(this.db, this.now());
+    await finishOverdue(this.db, this.now(), { examId: id });
     const exam = await this.exam(teacher, id);
     const attempts = await this.db.query(
       `select a.id, s.name, s.email, a.started_at as "startedAt", a.due_at as "dueAt", a.submitted_at as "submittedAt", a.ended_by as "endedBy",
