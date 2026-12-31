@@ -31,6 +31,7 @@ export default function Start({ demo, notice, onEnter }) {
               <button type="button" className="primary" disabled={busy} onClick={() => tryAs('student')}>Take an exam</button>
               <button type="button" disabled={busy} onClick={() => tryAs('teacher')}>Look around as a teacher</button>
             </div>
+            <p role="status">{busy && 'Setting up your class. This takes a few seconds.'}</p>
             <p className="small">You get your own sample class with invented classmates. No account needed, and you can switch sides at any time.</p>
           </>
         ) : (
