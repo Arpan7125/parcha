@@ -1,0 +1,42 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run build
+      - name: Tests, in memory and on a real PostgreSQL
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      - name: The demo fits on a small server
+        run: docker run --rm --memory=512m --memory-swap=512m -v "$PWD:/app" -w /app node:22-slim node scripts/check-memory.js
+      - name: Start the demo and the real server
+        run: |
+          DEMO_MODE=true PORT=3100 node server/index.js &
+          DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres PORT=3200 node server/index.js &
+          for port in 3100 3200; do
+            curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$port/health"
+            curl --fail --silent --show-error "http://127.0.0.1:$port/" | grep -q 'id="root"'
+          done
