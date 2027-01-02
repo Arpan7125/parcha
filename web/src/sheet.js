@@ -167,7 +167,7 @@ function answerKey(shape) {
 }
 
 /** Runs the whole scene in `container`. The sheet is filled in, marked by the key, and replaced by a fresh one. */
-export async function createSheet(container, { still = false, onLost } = {}) {
+export async function createSheet(container, { still = false, onLost, onStage } = {}) {
   // The printing needs its fonts, or the first sheet would be in another one.
   await Promise.all([document.fonts.load(`500 46px ${LATIN}`, '7'), document.fonts.load('600 104px "Anek Devanagari Variable"', 'परचा')]).catch(() => {});
 
@@ -217,8 +217,17 @@ export async function createSheet(container, { still = false, onLost } = {}) {
   const spots = paper.attributes.position;
   for (let i = 0; i < spots.count; i++) spots.setZ(i, bend(spots.getX(i), spots.getY(i)));
   paper.computeVertexNormals();
-  const sheet = solid(new THREE.Mesh(paper, new THREE.MeshStandardMaterial({ map, roughness: 0.95, side: THREE.DoubleSide })));
+  const sheet = solid(new THREE.Mesh(paper, new THREE.MeshStandardMaterial({ map, roughness: 0.95, side: THREE.DoubleSide, transparent: true })));
   pile.add(sheet);
+
+  // The sheet below the top one. It shows when the marked sheet is taken away.
+  const blank = new THREE.CanvasTexture(printed);
+  blank.colorSpace = THREE.SRGBColorSpace;
+  blank.anisotropy = map.anisotropy;
+  const next = new THREE.Mesh(paper, new THREE.MeshStandardMaterial({ map: blank, roughness: 0.95 }));
+  next.receiveShadow = true;
+  next.position.z = -0.012;
+  pile.add(next);
 
   const pen = ballpoint();
   pen.traverse((item) => { if (item.isMesh) solid(item); });
@@ -241,13 +250,14 @@ export async function createSheet(container, { still = false, onLost } = {}) {
   desk.add(eraser);
 
   const REST = new THREE.Vector3(1.95, -0.7, 0.35);
-  const AWAY = { key: new THREE.Vector3(1.5, 2.7, 3.4), sheet: -7 };
+  const AWAY = new THREE.Vector3(1.5, 2.7, 3.4);
   let answers;
   let step; // what is going on: in, move, write, think, key, mark, lift, hold, out
   let since; // seconds in this step
-  let job; // { row, option } the pen works on
+  let job; // { row, option, chosen } the pen works on
+  const picked = ROWS.map(() => null); // the visitor's answers that wait for the pen
   let marked;
-  let chosen = false; // the visitor picked the last answer
+  let chosen = false; // the last answer was the visitor's
   const tip = REST.clone();
   const start = REST.clone();
 
@@ -256,7 +266,14 @@ export async function createSheet(container, { still = false, onLost } = {}) {
     answers.forEach((option, row) => { if (option !== null) scribble(c, row, option, 0, 1); });
     map.needsUpdate = true;
   };
-  const begin = (name) => { step = name; since = 0; start.copy(tip); };
+  const STAGE = { key: 'marking', mark: 'marking', lift: 'marking', hold: 'marked', out: 'marked' };
+  let stage;
+  const begin = (name) => {
+    step = name;
+    since = 0;
+    start.copy(tip);
+    if (stage !== (STAGE[name] ?? 'writing')) { stage = STAGE[name] ?? 'writing'; onStage?.(stage); }
+  };
   function fresh() {
     answers = ROWS.map(() => null);
     job = null;
@@ -267,13 +284,13 @@ export async function createSheet(container, { still = false, onLost } = {}) {
   }
   const points = () => ROWS.filter((row, i) => answers[i] === row.right).length;
   const nextRow = () => answers.indexOf(null);
-  const work = (row, option) => {
-    job = { row, option };
+  const work = (row, option, byVisitor) => {
+    job = { row, option, chosen: byVisitor };
     if (answers[row] !== null) { answers[row] = null; paint(); }
     begin('move');
   };
 
-  const LENGTH = { in: 1.1, move: 0.42, write: 0.85, think: 0.25, key: 1.5, mark: 0.34, lift: 1.1, hold: 4.2, out: 0.9 };
+  const LENGTH = { in: 0.7, move: 0.42, write: 0.85, think: 0.25, key: 1.5, mark: 0.34, lift: 1.1, hold: 4.2, out: 0.9 };
   /** Move the story on by some seconds. */
   function play(passed) {
     const before = since;
@@ -290,13 +307,15 @@ export async function createSheet(container, { still = false, onLost } = {}) {
     const wait = step === 'think' && chosen ? 4 : LENGTH[step]; // leave visitors time for their own answers
     if (since < wait) return;
     if (step === 'in' || step === 'think') {
-      chosen = false;
-      const row = nextRow();
-      if (row >= 0) work(row, ROWS[row].pen);
+      const pick = picked.findIndex((option) => option !== null);
+      const row = pick >= 0 ? pick : nextRow();
+      if (row >= 0) work(row, picked[row] ?? ROWS[row].pen, pick >= 0);
       else begin('key');
     } else if (step === 'move') begin('write');
     else if (step === 'write') {
       answers[job.row] = job.option;
+      if (job.chosen && picked[job.row] === job.option) picked[job.row] = null;
+      chosen = job.chosen && picked.every((option) => option === null);
       begin('think');
       if (nextRow() < 0 && !chosen) since = LENGTH.think;
     } else if (step === 'key') begin('mark');
@@ -318,12 +337,14 @@ export async function createSheet(container, { still = false, onLost } = {}) {
     const t = since / LENGTH[step];
     const down = step === 'key' ? smooth(t) : step === 'mark' ? 1 : step === 'lift' ? 1 - smooth(t) : 0;
     key.visible = down > 0;
-    key.position.lerpVectors(AWAY.key, new THREE.Vector3(0, 0, 0.02), down);
+    key.position.lerpVectors(AWAY, new THREE.Vector3(0, 0, 0.02), down);
     key.rotation.set(0.55 * (1 - down), 0.3 * (1 - down), -0.5 * (1 - down));
     key.material.opacity = Math.min(1, down * 4);
-    const gone = step === 'in' ? 1 - smooth(t) : step === 'out' ? smooth(t) : 0;
-    sheet.position.set(step === 'in' ? 0 : gone * AWAY.sheet, step === 'in' ? -gone * 5.5 : gone * 1.5, Math.sin(gone * Math.PI / 2) * 0.9);
-    sheet.rotation.set(0, gone * (step === 'in' ? 0 : -0.3), gone * 0.35);
+    const gone = step === 'out' ? smooth(t) : 0; // lifted off the pile and away
+    sheet.position.set(gone * 0.5, gone * 2, gone * 3);
+    sheet.rotation.set(gone * 0.4, 0, gone * -0.15);
+    sheet.material.opacity = 1 - smooth(gone * 1.3);
+    sheet.castShadow = gone < 0.4;
     hold.position.copy(tip);
 
     const turn = -0.1 + eased.x * 0.07;
@@ -376,7 +397,7 @@ export async function createSheet(container, { still = false, onLost } = {}) {
   const ray = new THREE.Raycaster();
   const spot = new THREE.Vector2();
   function bubbleAt(event) {
-    if (!['in', 'move', 'write', 'think'].includes(step) || paused || still) return null;
+    if (!['in', 'move', 'write', 'think', 'hold'].includes(step) || paused || still) return null;
     const box = renderer.domElement.getBoundingClientRect();
     spot.set(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2);
     ray.setFromCamera(spot, camera);
@@ -390,14 +411,20 @@ export async function createSheet(container, { still = false, onLost } = {}) {
   }
   const click = (event) => {
     const hit = bubbleAt(event);
-    if (!hit || step === 'in') return;
-    chosen = true;
-    if (step === 'write') { // the half-filled bubble goes, unless it is the same one
-      if (hit.row === job.row && hit.option === job.option) return;
-      paint();
+    if (!hit) return;
+    const { row, option } = hit;
+    if (step === 'hold') { // a pick on a marked sheet goes on the next one
+      picked[row] = option;
+      begin('out');
+      return;
     }
-    if (answers[hit.row] === hit.option) return;
-    work(hit.row, hit.option);
+    const writing = step === 'write' && job.row === row;
+    if (writing ? job.option === option : answers[row] === option) { picked[row] = null; return; }
+    picked[row] = option;
+    if (writing) { paint(); begin('think'); } // the half-filled bubble goes
+    else if (step === 'move' && !job.chosen) begin('think');
+    if (step === 'think') since = LENGTH.think;
+    chosen = false;
   };
   const move = (event) => {
     if (event.pointerType !== 'mouse') return;

@@ -4,7 +4,7 @@ import { call } from './api.js';
 import { Problem, Title, useAction } from './ui.jsx';
 
 const KINDS = [
-  ['One right option', 'Right or wrong, with a penalty if you set one'],
+  ['One right option', 'Right or wrong, nothing between'],
   ['Several right options', 'All of them, or no marks'],
   ['Number', 'Right when it is inside the range you allow'],
   ['Short answer', 'Checked against every answer you accept'],
@@ -76,7 +76,7 @@ export default function Start({ demo, notice, onEnter }) {
         <section className="start-part" aria-labelledby="kinds">
           <div>
             <h2 id="kinds">Four kinds mark themselves. The fifth is yours.</h2>
-            <p>Mix them in one exam. An empty answer never costs marks.</p>
+            <p>Mix them in one exam. You can take marks off for wrong answers in the first four. An empty answer never costs marks.</p>
           </div>
           <dl className="kinds">
             {KINDS.map(([kind, how], i) => (

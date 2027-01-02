@@ -34,13 +34,13 @@ Open http://localhost:3000. You get a private sample class with invented classma
 
 | Question kind | How it is marked |
 |---|---|
-| One right option | Automatically, with an optional penalty |
+| One right option | Automatically |
 | Several right options | Automatically, all or nothing |
 | Number | Automatically, within the range the teacher allows |
 | Short answer | Automatically, against a list of accepted answers |
 | Written answer | By the teacher, next to a marking guide |
 
-An empty answer never costs marks.
+Any question that is marked automatically can take marks off for a wrong answer, if the teacher sets that. An empty answer never costs marks.
 
 ## The parts that have to be right
 
@@ -77,4 +77,4 @@ web/src/Writing.jsx       the exam page: saving, timer, leaving the page
 
 `npm test` runs the tests in memory. Set `TEST_DATABASE_URL` to run the exam rules on a PostgreSQL server too, as the GitHub checks do.
 
-Fonts: [Martel](https://fonts.google.com/specimen/Martel) and [Mukta](https://fonts.google.com/specimen/Mukta), both under the Open Font License.
+Fonts: [Anek Latin](https://fonts.google.com/specimen/Anek+Latin) and [Anek Devanagari](https://fonts.google.com/specimen/Anek+Devanagari), both under the Open Font License.

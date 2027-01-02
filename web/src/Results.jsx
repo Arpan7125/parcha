@@ -86,7 +86,7 @@ export default function Results({ id, ask, onDraft }) {
               return (
                 <li key={q.id}>
                   <p>{q.body.text}</p>
-                  <meter min={0} max={100} value={share} aria-label="Average share of the marks">{share}%</meter>
+                  <div className="bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} aria-valuetext={`${share}%`} aria-label="Average share of the marks"><span style={{ transform: `scaleX(${share / 100})` }} /></div>
                   <small>{s.average === null ? 'Not marked yet' : `Average ${round(s.average)} of ${q.marks}. Full marks: ${s.full} of ${s.papers}.`}{s.blank > 0 && ` No answer: ${s.blank}.`}</small>
                 </li>
               );
