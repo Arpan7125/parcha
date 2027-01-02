@@ -6,6 +6,10 @@ Timed online exams for a class. A teacher sets a paper and shares a code. Studen
 
 > **New project, 31 December 2026.** Built from scratch by Arpan Mukherjee, with AI help (Claude Code) for the code, tests and review. I worked on a college team project about online exams before this. No code from that project is used here.
 
+![The start page: a 3D answer sheet that a ballpoint fills in, next to the words "Set the paper. Share a code. It marks itself."](docs/start.png)
+
+The sheet on the start page is drawn with Three.js. Pick the answers on it, or let the pen do it, and an answer key comes down and marks them. It can be paused, and it stands still for people who ask their device for less motion.
+
 ![A student answering a question, with the time left and the answer sheet](docs/screenshot.png)
 
 ## Try it

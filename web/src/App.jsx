@@ -69,7 +69,7 @@ export default function App() {
           <button type="button" onClick={signOut}>{demo ? 'End demo' : 'Sign out'}</button>
         </div>
       </header>
-      {demo && <p className="demo-line">Demo: the classmates are invented, and only you see this class. It is deleted after an hour without use.</p>}
+      {demo && <p className="demo-line">Demo class with invented classmates. Only you see it, and it is deleted after an hour without use.</p>}
       <Side key={token} ask={ask} demoCode={demo ? session.code : null} />
     </>
   );

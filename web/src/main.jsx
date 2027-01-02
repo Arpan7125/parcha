@@ -1,7 +1,6 @@
 import { createRoot } from 'react-dom/client';
-import '@fontsource/martel/700.css';
-import '@fontsource/mukta/400.css';
-import '@fontsource/mukta/600.css';
+import '@fontsource-variable/anek-latin/standard.css';
+import '@fontsource-variable/anek-devanagari/wght.css';
 import './styles.css';
 import App from './App.jsx';
 
