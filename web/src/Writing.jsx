@@ -164,6 +164,14 @@ export default function Writing({ paper, ask, onDone }) {
   const [spoken, setSpoken] = useState('');
   const end = useRef(null);
   const heading = usePageFocus();
+  const list = useRef(null);
+  // A long answer sheet scrolls in its own box and keeps up with the question.
+  useEffect(() => {
+    const box = list.current.getBoundingClientRect();
+    const row = list.current.children[at].getBoundingClientRect();
+    if (row.top < box.top) list.current.scrollTop -= box.top - row.top;
+    else if (row.bottom > box.bottom) list.current.scrollTop += row.bottom - box.bottom;
+  }, [at]);
 
   // performance.now() ignores changes to this device's clock. The server's time left wins on every reply.
   const sync = useCallback(({ msLeft }) => { end.current = performance.now() + msLeft; }, []);
@@ -291,13 +299,20 @@ export default function Writing({ paper, ask, onDone }) {
           </div>
         </section>
         <nav className="sheet overview" aria-label="All questions">
-          <ol>
+          <h2>Answer sheet</h2>
+          <ol ref={list}>
             {questions.map((q, i) => {
               const done = !isEmpty(responses[q.id]);
               return (
                 <li key={q.id}>
-                  <button type="button" className={`number${done ? ' done' : ''}${flags.includes(q.id) ? ' flagged' : ''}`} aria-current={i === at ? 'step' : undefined} onClick={() => show(i)}>
-                    {i + 1}<span className="hidden">{done ? ', answered' : ', no answer'}{flags.includes(q.id) && ', come back later'}</span>
+                  <button type="button" className={`strip${flags.includes(q.id) ? ' flagged' : ''}`} aria-current={i === at ? 'step' : undefined} onClick={() => show(i)}>
+                    <span className="strip-number">{i + 1}</span>
+                    <span className="strip-answer" aria-hidden="true">
+                      {q.options
+                        ? q.options.map((option, j) => <span key={option.id} className={responses[q.id]?.includes(option.id) ? 'dot filled' : 'dot'}>{letter(j)}</span>)
+                        : <span className={done ? 'dash filled' : 'dash'} />}
+                    </span>
+                    <span className="hidden">{done ? ', answered' : ', no answer'}{flags.includes(q.id) && ', come back later'}</span>
                   </button>
                 </li>
               );

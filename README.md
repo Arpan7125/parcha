@@ -6,6 +6,10 @@ Timed online exams for a class. A teacher sets a paper and shares a code. Studen
 
 > **New project, 31 December 2026.** Built from scratch by Arpan Mukherjee, with AI help (Claude Code) for the code, tests and review. I worked on a college team project about online exams before this. No code from that project is used here.
 
+![The start page: a 3D answer sheet that a ballpoint fills in, next to the words "Set the paper. Share a code. It marks itself."](docs/start.png)
+
+The sheet on the start page is drawn with Three.js. Pick the answers on it, or let the pen do it, and an answer key comes down and marks them. It can be paused, and it stands still for people who ask their device for less motion.
+
 ![A student answering a question, with the time left and the answer sheet](docs/screenshot.png)
 
 ## Try it
@@ -30,13 +34,13 @@ Open http://localhost:3000. You get a private sample class with invented classma
 
 | Question kind | How it is marked |
 |---|---|
-| One right option | Automatically, with an optional penalty |
+| One right option | Automatically |
 | Several right options | Automatically, all or nothing |
 | Number | Automatically, within the range the teacher allows |
 | Short answer | Automatically, against a list of accepted answers |
 | Written answer | By the teacher, next to a marking guide |
 
-An empty answer never costs marks.
+Any question that is marked automatically can take marks off for a wrong answer, if the teacher sets that. An empty answer never costs marks.
 
 ## The parts that have to be right
 
@@ -73,4 +77,4 @@ web/src/Writing.jsx       the exam page: saving, timer, leaving the page
 
 `npm test` runs the tests in memory. Set `TEST_DATABASE_URL` to run the exam rules on a PostgreSQL server too, as the GitHub checks do.
 
-Fonts: [Martel](https://fonts.google.com/specimen/Martel) and [Mukta](https://fonts.google.com/specimen/Mukta), both under the Open Font License.
+Fonts: [Anek Latin](https://fonts.google.com/specimen/Anek+Latin) and [Anek Devanagari](https://fonts.google.com/specimen/Anek+Devanagari), both under the Open Font License.
